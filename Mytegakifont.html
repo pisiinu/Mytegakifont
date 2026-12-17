@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>わたしの手書きフォントメーカー</title>
+<meta name="claude:search" content="自分の手書き文字を一字ずつ書きためてTTFフォントにする道具。必要な字の一覧と進捗、手書き入力、画像の取り込み、試し打ち、書き出しができる。手書きフォントメーカー。">
+<style>
+:root{--bg:#f4f1ea;--fg:#22201d;--sub:#77716a;--line:#d6d0c4;--card:#fff;--acc:#b4442e}
+@media(prefers-color-scheme:dark){:root{--bg:#1b1a18;--fg:#eeeae3;--sub:#9d968c;--line:#3d3a35;--card:#262421;--acc:#e8785f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:24px 0 8px}a{color:var(--acc)}li{margin-bottom:8px}
+h2 small{color:var(--sub);font-weight:400;margin-left:8px}
+button,input[type=text],textarea,.file{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 12px}
+button,.file{cursor:pointer}button.main{background:var(--acc);border-color:var(--acc);color:#fff}button[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.file input{display:none}
+progress{width:100%;height:10px;accent-color:var(--acc)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:4px}
+.grid{content-visibility:auto;contain-intrinsic-size:auto 600px}
+.cell{aspect-ratio:1;padding:0;background:#fff;color:#c4beb3;font-size:26px;border:1px solid var(--line);overflow:hidden}
+.cell img{width:100%;height:100%;display:block}
+.cell.done{border-color:var(--acc)}
+textarea{width:100%;min-height:60px}
+#preview{background:#fff;color:#111;border:1px solid var(--line);border-radius:6px;padding:12px;font-size:40px;line-height:1.4;white-space:pre-wrap;word-break:break-all;min-height:80px}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:12px;width:min(620px,96vw);max-height:98vh}
+dialog::backdrop{background:#0008}
+.paper{position:relative;width:min(100%,calc(98vh - 255px));min-width:260px;aspect-ratio:1;margin:0 auto;background:#fff;border:1px solid var(--line)}
+.paper canvas{position:absolute;inset:0;width:100%;height:100%}
+#ink{touch-action:none;cursor:crosshair}
+.note{color:var(--sub);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<h1>わたしの手書きフォントメーカー</h1>
+<p class="note">マスを開いて一字ずつ書くと、書いた分だけフォントになります。書いた字はこのブラウザに保存されます。消えると困るので、ときどきバックアップを書き出してください。</p>
+<div id="count"></div>
+<progress id="bar" value="0" max="1" aria-label="全体の進み具合"></progress>
+<div class="row">
+<button id="next" class="main">次の未完成を書く</button>
+<button id="todo" aria-pressed="false">未完成だけ表示</button>
+<label class="file">画像をまとめて取り込む<input type="file" id="bulk" accept="image/*" multiple></label>
+</div>
+<p class="note">まとめて取り込む場合、ファイル名を「あ.png」のように、その一字にします。一覧にない字は追加されます。</p>
+<div class="row">
+<label><input type="checkbox" id="kanji"> 漢字（第一水準 2965字）を一覧に出す</label>
+</div>
+<div class="row">
+<input type="text" id="add" placeholder="足したい字・開きたい字（例：豊島区落合）" style="flex:1;min-width:200px">
+<button id="addBtn">追加・検索</button>
+</div>
+<div id="sets"></div>
+
+<h2>試し打ち</h2>
+<textarea id="sample">いろはにほへと　ちりぬるを
+ABC abc 123</textarea>
+<div class="row"><button id="try">自分の字で表示</button><span class="note">未完成の字は端末の標準フォントで出ます。</span></div>
+<div id="preview"></div>
+
+<h2>書き出し</h2>
+<div class="row">
+<label>フォント名（英数字）<input type="text" id="fname" value="Mytegaki" maxlength="30"></label>
+<label><input type="checkbox" id="prop" checked> 英数字は字の幅に合わせて詰める</label>
+</div>
+<div class="row">
+<button id="ttf" class="main">TTFを書き出す</button>
+<button id="backup">バックアップを書き出す</button>
+<label class="file">バックアップを読み込む<input type="file" id="restore" accept=".json"></label>
+</div>
+<p id="msg" role="status"></p>
+<h2>【PR】字づくりの本</h2>
+<p class="note">このページはアフィリエイト広告を利用しています。Amazonのアソシエイトとして、中埜は適格販売により収入を得ています。</p>
+<ul>
+<li><a href="https://link.amazon/B0apAqsdy" target="_blank" rel="sponsored noopener">もじグラフィックス（Kindle版）</a><br><span class="note">作字の作例やメイキング。次はどんな字にするか考えるときに。</span></li>
+<li><a href="https://link.amazon/B05higotR" target="_blank" rel="sponsored noopener">描き文字のデザイン</a><br><span class="note">手で描く文字の世界を、もう少し深くのぞきたいときに。</span></li>
+<li><a href="https://link.amazon/B0hWQZEQx" target="_blank" rel="sponsored noopener">かんたん かわいい 和気文具の手書き文字レッスン</a><br><span class="note">かわいい字を練習してから、フォントにしたい人に。</span></li>
+</ul>
+</main>
+
+<dialog id="dlg">
+<div class="row" style="justify-content:space-between;margin-top:0"><strong id="title"></strong><button id="close">保存して閉じる</button></div>
+<div class="paper"><canvas id="guide" width="500" height="500"></canvas><canvas id="ink" width="500" height="500"></canvas></div>
+<div class="row">
+<button id="pen" aria-pressed="true">ペン</button><button id="eraser" aria-pressed="false">消しゴム</button>
+<button id="undo">元に戻す</button><button id="clear">全部消す</button>
+<label class="file">画像<input type="file" id="one" accept="image/*"></label>
+<label>太さ <input type="range" id="size" min="4" max="60" value="22"></label>
+<label><input type="checkbox" id="press" checked> 筆圧</label>
+<label><input type="checkbox" id="ghost" checked> お手本</label>
+</div>
+<div class="note" id="penstate">書くと、ここにペンの認識状況が出ます。</div>
+<div class="row" style="justify-content:space-between;margin-bottom:0"><button id="prev">← 前</button><button id="save" class="main">保存して次へ →</button></div>
+</dialog>
+
+<script>
+/* ---------- フォント生成 ---------- */
+const N=500;
+function traceAlpha(alpha,w,h){
+  const W=w+2,H=h+2,a=new Float32Array(W*H),b=new Float32Array(W*H);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)a[(y+1)*W+x+1]=alpha[y*w+x]/255;
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;b[i]=(a[i]*4+(a[i-1]+a[i+1]+a[i-W]+a[i+W])*2+a[i-W-1]+a[i-W+1]+a[i+W-1]+a[i+W+1])/16}
+  const T={1:['TL'],2:['RT'],4:['BR'],8:['LB'],3:['RL'],6:['BT'],12:['LR'],9:['TB'],14:['LT'],13:['TR'],11:['RB'],7:['BL'],5:['TL','BR'],10:['RT','LB']};
+  const next=new Map(),pos=new Map(),f=(p,q)=>(0.5-p)/(q-p);
+  for(let y=0;y<H-1;y++)for(let x=0;x<W-1;x++){
+    const i=y*W+x,tl=b[i],tr=b[i+1],br=b[i+W+1],bl=b[i+W];
+    const c=(tl>.5)|((tr>.5)<<1)|((br>.5)<<2)|((bl>.5)<<3);
+    if(!T[c])continue;
+    const edge=e=>{
+      const id=e==='T'?i*2:e==='B'?(i+W)*2:e==='L'?i*2+1:(i+1)*2+1;
+      if(!pos.has(id)){
+        const p=e==='T'?[x+f(tl,tr),y]:e==='B'?[x+f(bl,br),y+1]:e==='L'?[x,y+f(tl,bl)]:[x+1,y+f(tr,br)];
+        pos.set(id,[p[0]-.5,p[1]-.5]);
+      }
+      return id;
+    };
+    for(const s of T[c])next.set(edge(s[0]),edge(s[1]));
+  }
+  const loops=[];
+  while(next.size){
+    const start=next.keys().next().value,loop=[];let k=start;
+    while(next.has(k)){loop.push(pos.get(k));const n=next.get(k);next.delete(k);k=n}
+    if(loop.length>2)loops.push(loop);
+  }
+  return loops;
+}
+function dp(pts,eps){
+  if(pts.length<3)return pts;
+  const [ax,ay]=pts[0],[bx,by]=pts[pts.length-1],L=Math.hypot(bx-ax,by-ay);
+  let m=0,mi=0;
+  for(let i=1;i<pts.length-1;i++){const [x,y]=pts[i];const d=L?Math.abs((by-ay)*x-(bx-ax)*y+bx*ay-by*ax)/L:Math.hypot(x-ax,y-ay);if(d>m){m=d;mi=i}}
+  return m>eps?dp(pts.slice(0,mi+1),eps).slice(0,-1).concat(dp(pts.slice(mi),eps)):[pts[0],pts[pts.length-1]];
+}
+function contour(loop){
+  let area=0,far=0,fd=0;
+  loop.forEach((p,i)=>{const q=loop[(i+1)%loop.length];area+=p[0]*q[1]-q[0]*p[1];const d=Math.hypot(p[0]-loop[0][0],p[1]-loop[0][1]);if(d>fd){fd=d;far=i}});
+  if(Math.abs(area)<8)return null;
+  const s=dp(loop.slice(0,far+1),.7).slice(0,-1).concat(dp(loop.slice(far).concat([loop[0]]),.7).slice(0,-1));
+  if(s.length<3)return null;
+  const out=[];
+  s.forEach((v,i)=>{
+    const p=s[(i+s.length-1)%s.length],n=s[(i+1)%s.length];
+    const l1=Math.hypot(v[0]-p[0],v[1]-p[1]),l2=Math.hypot(n[0]-v[0],n[1]-v[1]);
+    const u=[(v[0]-p[0])/l1,(v[1]-p[1])/l1],w=[(n[0]-v[0])/l2,(n[1]-v[1])/l2];
+    if(u[0]*w[0]+u[1]*w[1]<.35){out.push([v[0],v[1],1]);return}
+    const a=Math.min(l1/2,8),b=Math.min(l2/2,8);
+    out.push([v[0]-u[0]*a,v[1]-u[1]*a,1],[v[0],v[1],0],[v[0]+w[0]*b,v[1]+w[1]*b,1]);
+  });
+  return out.map(([x,y,on])=>[Math.round(x*1000/N),Math.round(880-y*1000/N),on]);
+}
+class Buf{
+  constructor(){this.a=[]}
+  u8(v){this.a.push(v&255);return this}
+  u16(v){return this.u8(v>>8).u8(v)}
+  u32(v){return this.u16(v>>>16).u16(v&65535)}
+  bytes(x){for(const b of x)this.a.push(b);return this}
+  pad(){while(this.a.length%4)this.a.push(0);return this}
+  get length(){return this.a.length}
+}
+/* glyphs: [{cp, adv, contours}] cp昇順 */
+function buildTTF(name,glyphs){
+  const all=[{adv:1000,contours:[]},...glyphs];
+  const glyf=new Buf(),loca=new Buf(),hmtx=new Buf();
+  let box=[0,-120,1000,880],maxP=0,maxC=0,maxAdv=0,sumAdv=0;
+  for(const g of all){
+    loca.u32(glyf.length);
+    const pts=g.contours.flat();let xMin=0;
+    if(pts.length){
+      const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+      const bb=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];xMin=bb[0];
+      box=[Math.min(box[0],bb[0]),Math.min(box[1],bb[1]),Math.max(box[2],bb[2]),Math.max(box[3],bb[3])];
+      glyf.u16(g.contours.length);bb.forEach(v=>glyf.u16(v));
+      let end=-1;g.contours.forEach(c=>{end+=c.length;glyf.u16(end)});
+      glyf.u16(0);pts.forEach(p=>glyf.u8(p[2]));
+      for(const k of[0,1]){let last=0;pts.forEach(p=>{glyf.u16(p[k]-last);last=p[k]})}
+      glyf.pad();
+      maxP=Math.max(maxP,pts.length);maxC=Math.max(maxC,g.contours.length);
+    }
+    hmtx.u16(g.adv).u16(xMin);maxAdv=Math.max(maxAdv,g.adv);sumAdv+=g.adv;
+  }
+  loca.u32(glyf.length);
+  const seg=(list)=>{const r=[];list.forEach(([cp,id])=>{const l=r[r.length-1];if(l&&cp===l[1]+1&&id===l[2]+cp-l[0])l[1]=cp;else r.push([cp,cp,id])});return r};
+  const map=glyphs.map((g,i)=>[g.cp,i+1]),bmp=seg(map.filter(m=>m[0]<0xFFFF)),full=seg(map);
+  bmp.push([0xFFFF,0xFFFF,0]);
+  const f4=new Buf(),n=bmp.length,p2=2**Math.floor(Math.log2(n));
+  f4.u16(4).u16(16+n*8).u16(0).u16(n*2).u16(p2*2).u16(Math.log2(p2)).u16((n-p2)*2);
+  bmp.forEach(s=>f4.u16(s[1]));f4.u16(0);bmp.forEach(s=>f4.u16(s[0]));
+  bmp.forEach(s=>f4.u16(s[0]===0xFFFF?1:s[2]-s[0]));bmp.forEach(()=>f4.u16(0));
+  const f12=new Buf();f12.u16(12).u16(0).u32(16+full.length*12).u32(0).u32(full.length);
+  full.forEach(s=>f12.u32(s[0]).u32(s[1]).u32(s[2]));
+  const cmap=new Buf();cmap.u16(0).u16(2).u16(3).u16(1).u32(20).u16(3).u16(10).u32(20+f4.length).bytes(f4.a).bytes(f12.a);
+  const head=new Buf(),now=Math.floor(Date.now()/1000)+2082844800;
+  head.u32(0x10000).u32(0x10000).u32(0).u32(0x5F0F3CF5).u16(3).u16(1000);
+  for(let i=0;i<2;i++)head.u32(Math.floor(now/2**32)).u32(now>>>0);
+  box.forEach(v=>head.u16(v));head.u16(0).u16(8).u16(2).u16(1).u16(0);
+  const hhea=new Buf();hhea.u32(0x10000).u16(880).u16(-120).u16(0).u16(maxAdv).u16(0).u16(0).u16(box[2]).u16(1).u16(0).u16(0);
+  for(let i=0;i<4;i++)hhea.u16(0);hhea.u16(0).u16(all.length);
+  const maxp=new Buf();maxp.u32(0x10000).u16(all.length).u16(maxP).u16(maxC).u16(0).u16(0).u16(2);
+  for(let i=0;i<8;i++)maxp.u16(0);
+  const os2=new Buf();
+  os2.u16(4).u16(Math.round(sumAdv/all.length)).u16(400).u16(5).u16(0);
+  [650,600,0,75,650,600,0,350,50,250,0].forEach(v=>os2.u16(v));
+  for(let i=0;i<10;i++)os2.u8(0);
+  os2.u32(1).u32((1<<17)|(1<<18)).u32(0).u32(0).bytes([79,82,69,32]).u16(64);
+  os2.u16(Math.min(glyphs[0]?.cp??32,0xFFFF)).u16(Math.min(glyphs[glyphs.length-1]?.cp??32,0xFFFF));
+  os2.u16(880).u16(-120).u16(0).u16(Math.max(880,box[3])).u16(Math.max(120,-box[1]));
+  os2.u32((1<<17)|1).u32(0).u16(500).u16(700).u16(0).u16(32).u16(1);
+  const nm=[[1,name],[2,'Regular'],[3,name+' Regular '+Date.now()],[4,name],[5,'Version 1.0'],[6,name.replace(/[^A-Za-z0-9-]/g,'')||'MyFont']];
+  const names=new Buf(),str=new Buf();names.u16(0).u16(nm.length).u16(6+nm.length*12);
+  nm.forEach(([id,s])=>{names.u16(3).u16(1).u16(0x409).u16(id).u16(s.length*2).u16(str.length);for(let i=0;i<s.length;i++)str.u16(s.charCodeAt(i))});
+  names.bytes(str.a);
+  const post=new Buf();post.u32(0x30000).u32(0).u16(-100).u16(50);for(let i=0;i<5;i++)post.u32(0);
+  const tables=Object.entries({'OS/2':os2,cmap,glyf,head,hhea,hmtx,loca,maxp,name:names,post});
+  const sum=a=>{let s=0;for(let i=0;i<a.length;i+=4)s=(s+((a[i]<<24)|((a[i+1]||0)<<16)|((a[i+2]||0)<<8)|(a[i+3]||0)))>>>0;return s};
+  const out=new Buf(),c=tables.length,q=2**Math.floor(Math.log2(c));
+  out.u32(0x10000).u16(c).u16(q*16).u16(Math.log2(q)).u16((c-q)*16);
+  let off=12+c*16,headAt=0;
+  for(const [tag,t] of tables){
+    for(const ch of tag)out.u8(ch.charCodeAt(0));
+    out.u32(sum(t.a)).u32(off).u32(t.length);
+    if(tag==='head')headAt=off;
+    off+=Math.ceil(t.length/4)*4;
+  }
+  for(const [,t] of tables)out.bytes(t.a).pad();
+  const res=Uint8Array.from(out.a);
+  new DataView(res.buffer).setUint32(headAt+8,(0xB1B0AFBA-sum(res))>>>0);
+  return res;
+}
+</script>
+<script>
+/* ---------- 画面 ---------- */
+const $=id=>document.getElementById(id);
+const range=(a,b)=>Array.from({length:b-a+1},(_,i)=>String.fromCodePoint(a+i));
+const BASE=[['ひらがな',range(0x3041,0x3093)],['カタカナ',range(0x30A1,0x30F6)],['数字',range(48,57)],['英大文字',range(65,90)],['英小文字',range(97,122)],
+['日本語の記号',[...'、。・ー「」『』（）！？…〜々￥']],['半角の記号',[...'!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~']]];
+const KANJI=[...'亜唖娃阿哀愛挨姶逢葵茜穐悪握渥旭葦芦鯵梓圧斡扱宛姐虻飴絢綾鮎或粟袷安庵按暗案闇鞍杏以伊位依偉囲夷委威尉惟意慰易椅為畏異移維緯胃萎衣謂違遺医井亥域育郁磯一壱溢逸稲茨芋鰯允印咽員因姻引飲淫胤蔭院陰隠韻吋右宇烏羽迂雨卯鵜窺丑碓臼渦嘘唄欝蔚鰻姥厩浦瓜閏噂云運雲荏餌叡営嬰影映曳栄永泳洩瑛盈穎頴英衛詠鋭液疫益駅悦謁越閲榎厭円園堰奄宴延怨掩援沿演炎焔煙燕猿縁艶苑薗遠鉛鴛塩於汚甥凹央奥往応押旺横欧殴王翁襖鴬鴎黄岡沖荻億屋憶臆桶牡乙俺卸恩温穏音下化仮何伽価佳加可嘉夏嫁家寡科暇果架歌河火珂禍禾稼箇花苛茄荷華菓蝦課嘩貨迦過霞蚊俄峨我牙画臥芽蛾賀雅餓駕介会解回塊壊廻快怪悔恢懐戒拐改魁晦械海灰界皆絵芥蟹開階貝凱劾外咳害崖慨概涯碍蓋街該鎧骸浬馨蛙垣柿蛎鈎劃嚇各廓拡撹格核殻獲確穫覚角赫較郭閣隔革学岳楽額顎掛笠樫橿梶鰍潟割喝恰括活渇滑葛褐轄且鰹叶椛樺鞄株兜竃蒲釜鎌噛鴨栢茅萱粥刈苅瓦乾侃冠寒刊勘勧巻喚堪姦完官寛干幹患感慣憾換敢柑桓棺款歓汗漢澗潅環甘監看竿管簡緩缶翰肝艦莞観諌貫還鑑間閑関陥韓館舘丸含岸巌玩癌眼岩翫贋雁頑顔願企伎危喜器基奇嬉寄岐希幾忌揮机旗既期棋棄機帰毅気汽畿祈季稀紀徽規記貴起軌輝飢騎鬼亀偽儀妓宜戯技擬欺犠疑祇義蟻誼議掬菊鞠吉吃喫桔橘詰砧杵黍却客脚虐逆丘久仇休及吸宮弓急救朽求汲泣灸球究窮笈級糾給旧牛去居巨拒拠挙渠虚許距鋸漁禦魚亨享京供侠僑兇競共凶協匡卿叫喬境峡強彊怯恐恭挟教橋況狂狭矯胸脅興蕎郷鏡響饗驚仰凝尭暁業局曲極玉桐粁僅勤均巾錦斤欣欽琴禁禽筋緊芹菌衿襟謹近金吟銀九倶句区狗玖矩苦躯駆駈駒具愚虞喰空偶寓遇隅串櫛釧屑屈掘窟沓靴轡窪熊隈粂栗繰桑鍬勲君薫訓群軍郡卦袈祁係傾刑兄啓圭珪型契形径恵慶慧憩掲携敬景桂渓畦稽系経継繋罫茎荊蛍計詣警軽頚鶏芸迎鯨劇戟撃激隙桁傑欠決潔穴結血訣月件倹倦健兼券剣喧圏堅嫌建憲懸拳捲検権牽犬献研硯絹県肩見謙賢軒遣鍵険顕験鹸元原厳幻弦減源玄現絃舷言諺限乎個古呼固姑孤己庫弧戸故枯湖狐糊袴股胡菰虎誇跨鈷雇顧鼓五互伍午呉吾娯後御悟梧檎瑚碁語誤護醐乞鯉交佼侯候倖光公功効勾厚口向后喉坑垢好孔孝宏工巧巷幸広庚康弘恒慌抗拘控攻昂晃更杭校梗構江洪浩港溝甲皇硬稿糠紅紘絞綱耕考肯肱腔膏航荒行衡講貢購郊酵鉱砿鋼閤降項香高鴻剛劫号合壕拷濠豪轟麹克刻告国穀酷鵠黒獄漉腰甑忽惚骨狛込此頃今困坤墾婚恨懇昏昆根梱混痕紺艮魂些佐叉唆嵯左差査沙瑳砂詐鎖裟坐座挫債催再最哉塞妻宰彩才採栽歳済災采犀砕砦祭斎細菜裁載際剤在材罪財冴坂阪堺榊肴咲崎埼碕鷺作削咋搾昨朔柵窄策索錯桜鮭笹匙冊刷察拶撮擦札殺薩雑皐鯖捌錆鮫皿晒三傘参山惨撒散桟燦珊産算纂蚕讃賛酸餐斬暫残仕仔伺使刺司史嗣四士始姉姿子屍市師志思指支孜斯施旨枝止死氏獅祉私糸紙紫肢脂至視詞詩試誌諮資賜雌飼歯事似侍児字寺慈持時次滋治爾璽痔磁示而耳自蒔辞汐鹿式識鴫竺軸宍雫七叱執失嫉室悉湿漆疾質実蔀篠偲柴芝屡蕊縞舎写射捨赦斜煮社紗者謝車遮蛇邪借勺尺杓灼爵酌釈錫若寂弱惹主取守手朱殊狩珠種腫趣酒首儒受呪寿授樹綬需囚収周宗就州修愁拾洲秀秋終繍習臭舟蒐衆襲讐蹴輯週酋酬集醜什住充十従戎柔汁渋獣縦重銃叔夙宿淑祝縮粛塾熟出術述俊峻春瞬竣舜駿准循旬楯殉淳準潤盾純巡遵醇順処初所暑曙渚庶緒署書薯藷諸助叙女序徐恕鋤除傷償勝匠升召哨商唱嘗奨妾娼宵将小少尚庄床廠彰承抄招掌捷昇昌昭晶松梢樟樵沼消渉湘焼焦照症省硝礁祥称章笑粧紹肖菖蒋蕉衝裳訟証詔詳象賞醤鉦鍾鐘障鞘上丈丞乗冗剰城場壌嬢常情擾条杖浄状畳穣蒸譲醸錠嘱埴飾拭植殖燭織職色触食蝕辱尻伸信侵唇娠寝審心慎振新晋森榛浸深申疹真神秦紳臣芯薪親診身辛進針震人仁刃塵壬尋甚尽腎訊迅陣靭笥諏須酢図厨逗吹垂帥推水炊睡粋翠衰遂酔錐錘随瑞髄崇嵩数枢趨雛据杉椙菅頗雀裾澄摺寸世瀬畝是凄制勢姓征性成政整星晴棲栖正清牲生盛精聖声製西誠誓請逝醒青静斉税脆隻席惜戚斥昔析石積籍績脊責赤跡蹟碩切拙接摂折設窃節説雪絶舌蝉仙先千占宣専尖川戦扇撰栓栴泉浅洗染潜煎煽旋穿箭線繊羨腺舛船薦詮賎践選遷銭銑閃鮮前善漸然全禅繕膳糎噌塑岨措曾曽楚狙疏疎礎祖租粗素組蘇訴阻遡鼠僧創双叢倉喪壮奏爽宋層匝惣想捜掃挿掻操早曹巣槍槽漕燥争痩相窓糟総綜聡草荘葬蒼藻装走送遭鎗霜騒像増憎臓蔵贈造促側則即息捉束測足速俗属賊族続卒袖其揃存孫尊損村遜他多太汰詑唾堕妥惰打柁舵楕陀駄騨体堆対耐岱帯待怠態戴替泰滞胎腿苔袋貸退逮隊黛鯛代台大第醍題鷹滝瀧卓啄宅托択拓沢濯琢託鐸濁諾茸凧蛸只叩但達辰奪脱巽竪辿棚谷狸鱈樽誰丹単嘆坦担探旦歎淡湛炭短端箪綻耽胆蛋誕鍛団壇弾断暖檀段男談値知地弛恥智池痴稚置致蜘遅馳築畜竹筑蓄逐秩窒茶嫡着中仲宙忠抽昼柱注虫衷註酎鋳駐樗瀦猪苧著貯丁兆凋喋寵帖帳庁弔張彫徴懲挑暢朝潮牒町眺聴脹腸蝶調諜超跳銚長頂鳥勅捗直朕沈珍賃鎮陳津墜椎槌追鎚痛通塚栂掴槻佃漬柘辻蔦綴鍔椿潰坪壷嬬紬爪吊釣鶴亭低停偵剃貞呈堤定帝底庭廷弟悌抵挺提梯汀碇禎程締艇訂諦蹄逓邸鄭釘鼎泥摘擢敵滴的笛適鏑溺哲徹撤轍迭鉄典填天展店添纏甜貼転顛点伝殿澱田電兎吐堵塗妬屠徒斗杜渡登菟賭途都鍍砥砺努度土奴怒倒党冬凍刀唐塔塘套宕島嶋悼投搭東桃梼棟盗淘湯涛灯燈当痘祷等答筒糖統到董蕩藤討謄豆踏逃透鐙陶頭騰闘働動同堂導憧撞洞瞳童胴萄道銅峠鴇匿得徳涜特督禿篤毒独読栃橡凸突椴届鳶苫寅酉瀞噸屯惇敦沌豚遁頓呑曇鈍奈那内乍凪薙謎灘捺鍋楢馴縄畷南楠軟難汝二尼弐迩匂賑肉虹廿日乳入如尿韮任妊忍認濡禰祢寧葱猫熱年念捻撚燃粘乃廼之埜嚢悩濃納能脳膿農覗蚤巴把播覇杷波派琶破婆罵芭馬俳廃拝排敗杯盃牌背肺輩配倍培媒梅楳煤狽買売賠陪這蝿秤矧萩伯剥博拍柏泊白箔粕舶薄迫曝漠爆縛莫駁麦函箱硲箸肇筈櫨幡肌畑畠八鉢溌発醗髪伐罰抜筏閥鳩噺塙蛤隼伴判半反叛帆搬斑板氾汎版犯班畔繁般藩販範釆煩頒飯挽晩番盤磐蕃蛮匪卑否妃庇彼悲扉批披斐比泌疲皮碑秘緋罷肥被誹費避非飛樋簸備尾微枇毘琵眉美鼻柊稗匹疋髭彦膝菱肘弼必畢筆逼桧姫媛紐百謬俵彪標氷漂瓢票表評豹廟描病秒苗錨鋲蒜蛭鰭品彬斌浜瀕貧賓頻敏瓶不付埠夫婦富冨布府怖扶敷斧普浮父符腐膚芙譜負賦赴阜附侮撫武舞葡蕪部封楓風葺蕗伏副復幅服福腹複覆淵弗払沸仏物鮒分吻噴墳憤扮焚奮粉糞紛雰文聞丙併兵塀幣平弊柄並蔽閉陛米頁僻壁癖碧別瞥蔑箆偏変片篇編辺返遍便勉娩弁鞭保舗鋪圃捕歩甫補輔穂募墓慕戊暮母簿菩倣俸包呆報奉宝峰峯崩庖抱捧放方朋法泡烹砲縫胞芳萌蓬蜂褒訪豊邦鋒飽鳳鵬乏亡傍剖坊妨帽忘忙房暴望某棒冒紡肪膨謀貌貿鉾防吠頬北僕卜墨撲朴牧睦穆釦勃没殆堀幌奔本翻凡盆摩磨魔麻埋妹昧枚毎哩槙幕膜枕鮪柾鱒桝亦俣又抹末沫迄侭繭麿万慢満漫蔓味未魅巳箕岬密蜜湊蓑稔脈妙粍民眠務夢無牟矛霧鵡椋婿娘冥名命明盟迷銘鳴姪牝滅免棉綿緬面麺摸模茂妄孟毛猛盲網耗蒙儲木黙目杢勿餅尤戻籾貰問悶紋門匁也冶夜爺耶野弥矢厄役約薬訳躍靖柳薮鑓愉愈油癒諭輸唯佑優勇友宥幽悠憂揖有柚湧涌猶猷由祐裕誘遊邑郵雄融夕予余与誉輿預傭幼妖容庸揚揺擁曜楊様洋溶熔用窯羊耀葉蓉要謡踊遥陽養慾抑欲沃浴翌翼淀羅螺裸来莱頼雷洛絡落酪乱卵嵐欄濫藍蘭覧利吏履李梨理璃痢裏裡里離陸律率立葎掠略劉流溜琉留硫粒隆竜龍侶慮旅虜了亮僚両凌寮料梁涼猟療瞭稜糧良諒遼量陵領力緑倫厘林淋燐琳臨輪隣鱗麟瑠塁涙累類令伶例冷励嶺怜玲礼苓鈴隷零霊麗齢暦歴列劣烈裂廉恋憐漣煉簾練聯蓮連錬呂魯櫓炉賂路露労婁廊弄朗楼榔浪漏牢狼篭老聾蝋郎六麓禄肋録論倭和話歪賄脇惑枠鷲亙亘鰐詫藁蕨椀湾碗腕'],KSET=new Set(KANJI);
+let showKanji=false,custom=[],glyphs=new Map(),cache=new Map(),onlyTodo=false,cur='',dirty=false,db=null,fontSeq=0;
+function sets(){
+  const extra=custom.filter(c=>!(showKanji&&KSET.has(c)));
+  if(!showKanji){const have=new Set(extra);for(const c of glyphs.keys())if(KSET.has(c)&&!have.has(c))extra.push(c)}
+  const list=[...BASE,['追加した字',extra]];
+  if(showKanji)for(let i=0;i<KANJI.length;i+=500)list.push([`漢字 ${i+1}〜${Math.min(i+500,KANJI.length)}（${KANJI[i]}〜）`,KANJI.slice(i,i+500)]);
+  return list;
+}
+const allChars=()=>sets().flatMap(s=>s[1]);
+const say=t=>$('msg').textContent=t;
+
+function open(){return new Promise(res=>{try{const r=indexedDB.open('oreji-font',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch{res(null)}})}
+function put(k,v){if(!db)return;try{const t=db.transaction('kv','readwrite'),s=t.objectStore('kv');v===undefined?s.delete(k):s.put(v,k);t.onerror=t.onabort=()=>warn()}catch{warn()}}
+function warn(){say('このブラウザに保存できませんでした。閉じる前にバックアップを書き出してください。')}
+function load(){return new Promise(res=>{if(!db)return res();const r=db.transaction('kv').objectStore('kv').openCursor();r.onsuccess=()=>{const c=r.result;if(!c)return res();if(c.key==='custom')custom=c.value;else if(c.key==='kanji')showKanji=c.value;else if(c.key.startsWith('g:'))glyphs.set(c.key.slice(2),c.value);c.continue()};r.onerror=()=>res()})}
+function setGlyph(ch,url){url?glyphs.set(ch,url):glyphs.delete(ch);cache.delete(ch);put('g:'+ch,url||undefined)}
+function addChars(str){const have=new Set(allChars());for(const ch of str.normalize('NFC'))if(ch.trim()&&!have.has(ch)){custom.push(ch);have.add(ch)}put('custom',custom)}
+
+function render(){
+  const all=allChars(),done=all.filter(c=>glyphs.has(c)).length;
+  $('count').textContent=`完成 ${done} / ${all.length}字（残り ${all.length-done}字）`;
+  $('bar').value=all.length?done/all.length:0;
+  $('sets').replaceChildren(...sets().filter(s=>s[1].length).flatMap(([label,list])=>{
+    const h=document.createElement('h2'),sm=document.createElement('small');
+    sm.textContent=`${list.filter(c=>glyphs.has(c)).length} / ${list.length}`;h.append(label,sm);
+    const g=document.createElement('div');g.className='grid';
+    for(const ch of list){
+      const has=glyphs.has(ch);if(onlyTodo&&has)continue;
+      const b=document.createElement('button');b.className='cell'+(has?' done':'');b.setAttribute('aria-label',ch+(has?' 完成':' 未完成'));b.title=ch;
+      if(has){const i=new Image();i.src=glyphs.get(ch);i.alt='';b.append(i)}else b.textContent=ch;
+      b.onclick=()=>edit(ch);g.append(b);
+    }
+    return[h,g];
+  }));
+}
+
+/* 手書き */
+const ink=$('ink'),ctx=ink.getContext('2d',{willReadFrequently:true}),gc=$('guide').getContext('2d');
+let undo=[],tool='pen',last=null,pid=null;
+function guide(){
+  gc.clearRect(0,0,N,N);gc.strokeStyle='#d9d3c7';gc.lineWidth=1;gc.setLineDash([5,5]);
+  gc.beginPath();gc.moveTo(250,0);gc.lineTo(250,N);gc.moveTo(0,250);gc.lineTo(N,250);gc.stroke();gc.strokeRect(30,30,440,440);
+  gc.setLineDash([]);gc.strokeStyle='#e2a89c';gc.beginPath();gc.moveTo(0,440);gc.lineTo(N,440);gc.stroke();
+  if($('ghost').checked){gc.fillStyle='#ece8df';gc.font='420px sans-serif';gc.textAlign='center';gc.textBaseline='alphabetic';gc.fillText(cur,250,410)}
+}
+const image=url=>new Promise((ok,ng)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ng;i.src=url});
+async function edit(ch){
+  commit();cur=ch;undo=[];dirty=false;ctx.globalCompositeOperation='source-over';ctx.clearRect(0,0,N,N);
+  $('title').textContent=`「${ch}」 ${glyphs.has(ch)?'完成':'未完成'}`;guide();
+  if(!$('dlg').open)$('dlg').showModal();
+  if(glyphs.has(ch)){const i=await image(glyphs.get(ch));if(cur===ch){ctx.globalCompositeOperation='source-over';ctx.drawImage(i,0,0,N,N)}}
+}
+function commit(){
+  if(!dirty||!cur)return;
+  const d=ctx.getImageData(0,0,N,N).data;let any=false;
+  for(let i=3;i<d.length;i+=4)if(d[i]>127){any=true;break}
+  setGlyph(cur,any?ink.toDataURL('image/png'):null);dirty=false;render();
+}
+function snap(){undo.push(ctx.getImageData(0,0,N,N));if(undo.length>30)undo.shift()}
+const point=e=>{const r=ink.getBoundingClientRect();return[(e.clientX-r.left)*N/r.width,(e.clientY-r.top)*N/r.height,$('press').checked&&hasPressure(e)?.15+e.pressure*1.7:1]};
+const hasPressure=e=>e.pointerType==='pen'||(e.pressure>0&&e.pressure!==.5&&e.pressure!==1);
+function report(e){
+  const kind={pen:'ペン',mouse:'マウス',touch:'指・タッチ'}[e.pointerType]||'不明';
+  $('penstate').textContent=`認識：${kind}　筆圧：${hasPressure(e)?Math.round(e.pressure*100)+'%':'届いていません'}`;
+}
+function line(a,b){
+  const erase=tool==='eraser';ctx.globalCompositeOperation=erase?'destination-out':'source-over';
+  ctx.strokeStyle='#000';ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=+$('size').value*(erase?1.6:(a[2]+b[2])/2);
+  ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0]+.01,b[1]);ctx.stroke();
+}
+ink.onpointerdown=e=>{if(e.button!==0&&e.button!==5)return;e.preventDefault();if(pid!==null)return;pid=e.pointerId;ink.setPointerCapture(pid);snap();report(e);last=point(e);line(last,last);dirty=true};
+ink.onpointermove=e=>{if(e.pointerId!==pid)return;const list=e.getCoalescedEvents?.()||[];for(const ev of list.length?list:[e]){const p=point(ev);line(last,p);last=p}report(e)};
+ink.onpointerup=ink.onpointercancel=e=>{if(e.pointerId===pid)pid=null};
+function setTool(t){tool=t;$('pen').setAttribute('aria-pressed',t==='pen');$('eraser').setAttribute('aria-pressed',t==='eraser')}
+function doUndo(){const s=undo.pop();if(s){ctx.putImageData(s,0,0);dirty=true}}
+function step(d){const a=allChars(),i=a.indexOf(cur)+d;commit();if(i<0||i>=a.length){$('dlg').close();return}edit(a[i])}
+$('pen').onclick=()=>setTool('pen');$('eraser').onclick=()=>setTool('eraser');$('undo').onclick=doUndo;
+$('clear').onclick=()=>{snap();ctx.clearRect(0,0,N,N);dirty=true};
+$('ghost').onchange=guide;$('save').onclick=()=>step(1);$('prev').onclick=()=>step(-1);
+$('close').onclick=()=>$('dlg').close();$('dlg').onclose=()=>{commit();cur=''};
+addEventListener('pagehide',commit);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)commit()});
+$('dlg').onkeydown=e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();doUndo()}
+  else if(e.key==='e')setTool('eraser');else if(e.key==='b')setTool('pen');
+  else if(e.key==='ArrowRight'&&e.target.type!=='range')step(1);else if(e.key==='ArrowLeft'&&e.target.type!=='range')step(-1);
+};
+
+/* 画像取り込み：白地や透明を抜いて、黒い部分を字にする */
+async function importImage(file){
+  const url=URL.createObjectURL(file);let img;
+  try{img=await new Promise((ok,ng)=>{const r=new FileReader();r.onload=()=>image(r.result).then(ok,ng);r.onerror=ng;r.readAsDataURL(file)})}finally{URL.revokeObjectURL(url)}
+  const c=document.createElement('canvas');c.width=c.height=N;const x=c.getContext('2d');
+  const k=Math.min(N/img.width,N/img.height),w=img.width*k,h=img.height*k;x.drawImage(img,(N-w)/2,(N-h)/2,w,h);
+  const d=x.getImageData(0,0,N,N),p=d.data;
+  for(let i=0;i<p.length;i+=4){const lum=.3*p[i]+.59*p[i+1]+.11*p[i+2];p[i+3]=p[i+3]*(255-lum)/255;p[i]=p[i+1]=p[i+2]=0}
+  x.putImageData(d,0,0);return c;
+}
+$('one').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const ch=cur;try{const c=await importImage(f);if(ch!==cur)return;snap();ctx.globalCompositeOperation='source-over';ctx.clearRect(0,0,N,N);ctx.drawImage(c,0,0);dirty=true}catch{alertIn('画像を読めませんでした')}};
+function alertIn(t){$('title').textContent=t}
+$('bulk').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';let ok=0;const ng=[];
+  for(const f of files){
+    const name=[...f.name.replace(/\.[^.]+$/,'').normalize('NFC')];
+    if(name.length!==1){ng.push(f.name);continue}
+    try{const c=await importImage(f);addChars(name[0]);setGlyph(name[0],c.toDataURL());ok++}catch{ng.push(f.name)}
+  }
+  render();say(`${ok}字を取り込みました。`+(ng.length?`取り込めなかったファイル：${ng.join('、')}`:''));
+};
+
+/* フォント化 */
+async function makeFont(name,only,progress){
+  const out=[];const prop=$('prop').checked;
+  const keys=[...glyphs.keys()].filter(c=>!only||only.has(c)).sort((a,b)=>a.codePointAt(0)-b.codePointAt(0));
+  let n=0;
+  for(const ch of keys){
+    if(++n%50===0){progress?.(n,keys.length);await new Promise(r=>setTimeout(r))}
+    let contours=cache.get(ch);
+    if(!contours){
+      const img=await image(glyphs.get(ch)),c=document.createElement('canvas');c.width=c.height=N;
+      const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0,N,N);
+      const d=x.getImageData(0,0,N,N).data,al=new Uint8Array(N*N);for(let i=0;i<N*N;i++)al[i]=d[i*4+3];
+      contours=traceAlpha(al,N,N).map(contour).filter(Boolean);cache.set(ch,contours);
+    }
+    let adv=1000,cs=contours;const cp=ch.codePointAt(0);
+    if(prop&&cp<127&&cs.length){const xs=cs.flat().map(p=>p[0]),min=Math.min(...xs);adv=Math.max(...xs)-min+120;cs=cs.map(c=>c.map(p=>[p[0]-min+60,p[1],p[2]]))}
+    out.push({cp,adv,contours:cs});
+  }
+  for(const [cp,adv] of [[32,prop?350:500],[0x3000,1000]])if(!out.some(g=>g.cp===cp))out.push({cp,adv,contours:[]});
+  out.sort((a,b)=>a.cp-b.cp);
+  return buildTTF(name,out);
+}
+async function preview(){
+  try{
+    const fam='oreji'+(++fontSeq),face=new FontFace(fam,(await makeFont(fam,new Set($('sample').value))).buffer);await face.load();document.fonts.add(face);
+    $('preview').style.fontFamily=`${fam},sans-serif`;$('preview').textContent=$('sample').value;
+  }catch(e){say('試し打ちに失敗しました：'+e.message)}
+}
+$('try').onclick=preview;
+
+/* 書き出し */
+const cap=window.claude?.use?window.claude.use('downloads'):Promise.resolve(undefined);
+async function save(filename,data){
+  try{
+    const d=await cap;
+    if(d)await d.save({filename,data});
+    else if(d===null){say('この画面ではファイルを保存できません。claude.aiで持ち主として開いてください。');return}
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
+    say(filename+' を書き出しました。');
+  }catch(e){say(e.code==='declined'?'書き出しを取りやめました。':'書き出せませんでした：'+(e.message||e.code))}
+}
+const fontName=()=>$('fname').value.replace(/[^A-Za-z0-9 -]/g,'').trim()||'Mytegaki';
+$('ttf').onclick=async()=>{if(!glyphs.size)return say('まだ一字も書かれていません。');say('フォントを作っています…');const n=fontName();save(n+'.ttf',new Blob([await makeFont(n,null,(i,t)=>say(`フォントを作っています… ${i} / ${t}字`))],{type:'font/ttf'}))};
+$('backup').onclick=()=>save('mytegaki-backup.json',new Blob([JSON.stringify({custom,glyphs:Object.fromEntries(glyphs)})],{type:'application/json'}));
+$('restore').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const j=JSON.parse(await f.text());const list=Object.entries(j.glyphs).filter(([k,v])=>[...k].length===1&&typeof v==='string'&&v.startsWith('data:image/png'));
+    addChars((j.custom||[]).join(''));for(const [k,v] of list){addChars(k);setGlyph(k,v)}
+    render();say(`${list.length}字を読み込みました（同じ字は上書き）。`);
+  }catch{say('このファイルは読み込めませんでした。')}
+};
+
+$('next').onclick=()=>{const c=allChars().find(c=>!glyphs.has(c));c?edit(c):say('一覧の字はすべて完成しています。')};
+$('todo').onclick=()=>{onlyTodo=!onlyTodo;$('todo').setAttribute('aria-pressed',onlyTodo);render()};
+$('addBtn').onclick=()=>{const v=[...$('add').value.normalize('NFC')].filter(c=>c.trim());addChars(v.join(''));$('add').value='';render();if(v.length===1)edit(v[0])};
+$('add').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)$('addBtn').click()};
+render();
+$('kanji').onchange=()=>{showKanji=$('kanji').checked;put('kanji',showKanji);render()};
+open().then(async d=>{db=d;if(!d)return warn();await load();$('kanji').checked=showKanji;render()});
+</script>
+</body>
+</html>
